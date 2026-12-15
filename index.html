@@ -446,6 +446,7 @@ function onData(n){
 function rosterVals(){return (DB.roster&&Object.keys(DB.roster).length)?Object.values(DB.roster):PERSONAL}
 function personalActivo(){return rosterVals().map(p=>{const ov=DB.personalOv[p.dni]||{};return Object.assign({},p,ov)}).filter(p=>p.estado!=="Inactivo")}
 function allKnownByCD(cd){const m={};PERSONAL.forEach(p=>{if(p.cd===cd)m[p.dni]=p});rosterVals().forEach(p=>{if(p.cd===cd)m[p.dni]=p});return Object.values(m)}
+function trabajador(dni){return rosterVals().find(p=>p.dni===dni)||PERSONAL.find(p=>p.dni===dni)}
 function titleCase(s){return (s||"").toLowerCase().replace(/(^|\s|\/)([a-záéíóúñ])/g,(m,a,b)=>a+b.toUpperCase())}
 function importarExcel(file){
   const rd=new FileReader();
@@ -455,7 +456,7 @@ function importarExcel(file){
     const rows=XLSX.utils.sheet_to_json(ws,{header:1});
     let hr=rows.findIndex(r=>r&&r.some(c=>String(c||"").toUpperCase().includes("DNI")));
     if(hr<0){alert("No encontré los encabezados (DNI, APELLIDOS…). Revisa el archivo.");return;}
-    const head=rows[hr].map(c=>String(c||"").toUpperCase().trim());
+    const head=Array.from(rows[hr],c=>String(c??"").toUpperCase().trim());
     const col=k=>head.findIndex(h=>h.includes(k));
     const ccI=col("CENTRO DE COSTO"),cdI=col("CENTRO DE DISTRIBU"),dniI=col("DNI"),nomI=col("APELLIDOS"),carI=col("CARGO");
     const keep=["BACKUS LOG ORIENTE","BACKUS LOG CD SUR"];
@@ -650,9 +651,9 @@ function auDiasCalc(){const i=$("#auIni").value,f=$("#auFin").value;if(!i||!f)re
 function auRefresh(){const d=auDiasCalc();$("#auDias").textContent=d;if($("#auFin").value){const r=new Date($("#auFin").value);r.setDate(r.getDate()+1);$("#auReinc").textContent=fmt(r.toLocaleDateString("en-CA"));}else $("#auReinc").textContent="—";}
 ["auIni","auFin"].forEach(id=>$("#"+id).addEventListener("change",auRefresh));
 $("#auFile").onchange=e=>{[...e.target.files].forEach(f=>auFiles.push(f));obsThumbs($("#auThumbs"),auFiles);};
-function auMsg(){const t=PERSONAL.find(p=>p.dni===$("#auTrab").value)||{};return ["*AUSENCIA / DESCANSO MÉDICO*","TRABAJADOR: "+(t.nom||""),"DNI: "+(t.dni||""),"CD: "+(t.cd||""),"MOTIVO: "+$("#auMot").value,"DEL: "+fmt($("#auIni").value)+"  AL: "+fmt($("#auFin").value),"DÍAS: "+auDiasCalc(),"REINCORPORA: "+$("#auReinc").textContent,$("#auReemp").checked?"REQUIERE REEMPLAZO: Sí":"","OBS: "+($("#auObs").value||"-"),"REPORTA: "+currentUser.nombre].filter(Boolean).join("\n")}
+function auMsg(){const t=trabajador($("#auTrab").value)||{};return ["*AUSENCIA / DESCANSO MÉDICO*","TRABAJADOR: "+(t.nom||""),"DNI: "+(t.dni||""),"CD: "+(t.cd||""),"MOTIVO: "+$("#auMot").value,"DEL: "+fmt($("#auIni").value)+"  AL: "+fmt($("#auFin").value),"DÍAS: "+auDiasCalc(),"REINCORPORA: "+$("#auReinc").textContent,$("#auReemp").checked?"REQUIERE REEMPLAZO: Sí":"","OBS: "+($("#auObs").value||"-"),"REPORTA: "+currentUser.nombre].filter(Boolean).join("\n")}
 $("#auWA").onclick=()=>{if(!$("#auTrab").value){alert("Selecciona trabajador");return}if(confirm("Vas a compartir información médica/confidencial. ¿Continuar?"))shareWA(auMsg(),auFiles)};
-$("#auSave").onclick=()=>{const dni=$("#auTrab").value;if(!dni){alert("Selecciona trabajador");return}const t=PERSONAL.find(p=>p.dni===dni);const id=db.ref("ausencias").push().key;const rec={id,dni,nom:t.nom,cd:t.cd,zona:t.zona,motivo:$("#auMot").value,ini:$("#auIni").value,fin:$("#auFin").value,dias:auDiasCalc(),reinc:$("#auReinc").textContent,obs:$("#auObs").value||"",reemplazo:$("#auReemp").checked,evidencias:auFiles.length,estado:"Registrada",reporta:currentUser.nombre,ts:Date.now()};if(db)db.ref("ausencias/"+id).set(rec);$("#auObs").value="";$("#auReemp").checked=false;auFiles=[];obsThumbs($("#auThumbs"),auFiles);alert("Registro guardado ✓");};
+$("#auSave").onclick=()=>{const dni=$("#auTrab").value;if(!dni){alert("Selecciona trabajador");return}const t=trabajador(dni);const id=db.ref("ausencias").push().key;const rec={id,dni,nom:t.nom,cd:t.cd,zona:t.zona,motivo:$("#auMot").value,ini:$("#auIni").value,fin:$("#auFin").value,dias:auDiasCalc(),reinc:$("#auReinc").textContent,obs:$("#auObs").value||"",reemplazo:$("#auReemp").checked,evidencias:auFiles.length,estado:"Registrada",reporta:currentUser.nombre,ts:Date.now()};if(db)db.ref("ausencias/"+id).set(rec);$("#auObs").value="";$("#auReemp").checked=false;auFiles=[];obsThumbs($("#auThumbs"),auFiles);alert("Registro guardado ✓");};
 function auVisibles(){return Object.values(DB.ausencias).filter(a=>a&&(currentUser.rol==="admin"||a.cd===currentUser.cd)).sort((a,b)=>b.ts-a.ts)}
 function renderAuList(){const arr=auVisibles();const box=$("#auList");if(!arr.length){box.innerHTML='<div class="empty">Sin registros.</div>';return}box.innerHTML=arr.map(a=>`<div class="listrow"><div class="x2"><b>${a.nom}</b> · ${a.cd}<div class="c">${a.motivo} · ${fmt(a.ini)} a ${fmt(a.fin)} (${a.dias}d)${a.reemplazo?' · <span style="color:#a32d2d">reemplazo</span>':''}</div></div><div class="acts"><button data-wa="${a.id}">WA</button>${currentUser.rol==="admin"?`<button data-del="${a.id}">✕</button>`:""}</div></div>`).join("");
   box.querySelectorAll("[data-wa]").forEach(b=>b.onclick=()=>{const a=DB.ausencias[b.dataset.wa];shareWA(["*AUSENCIA*","TRABAJADOR: "+a.nom,"CD: "+a.cd,"MOTIVO: "+a.motivo,"DEL "+fmt(a.ini)+" AL "+fmt(a.fin)+" ("+a.dias+"d)","REINCORPORA: "+a.reinc,"OBS: "+(a.obs||"-")].join("\n"),[])});
@@ -663,7 +664,7 @@ function renderAuKpis(){const arr=Object.values(DB.ausencias).filter(a=>a);const
 // ========== HORAS EXTRAS (acumulado por planilla) ==========
 const MES=["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 function periodos(){const arr=[];const now=new Date(hoy()+"T12:00:00");let y=now.getFullYear(),m=now.getMonth();if(now.getDate()<21)m-=1;for(let i=0;i<12;i++){let sm=m-i,sy=y;while(sm<0){sm+=12;sy--;}const ini=new Date(sy,sm,21),fin=new Date(sy,sm+1,20);const f=d=>d.toLocaleDateString("en-CA");arr.push({ini:f(ini),fin:f(fin),label:"21 "+MES[ini.getMonth()]+" – 20 "+MES[fin.getMonth()]+" "+fin.getFullYear()});}return arr;}
-function extrasPeriodo(ini,fin){const perm=cdsPermitidos();const map={};Object.values(DB.asistencias).filter(e=>e&&e.fecha>=ini&&e.fecha<=fin).forEach(e=>{if(currentUser.rol!=="admin"&&!perm.includes(e.cd))return;const dm=e.data||{};Object.keys(dm).forEach(dni=>{const he=overtimeOf(dm[dni]);if(he>0){const p=PERSONAL.find(x=>x.dni===dni)||{};map[dni]=map[dni]||{nom:p.nom||dni,cd:e.cd,dias:0,horas:0};map[dni].dias++;map[dni].horas+=he;}});});return Object.values(map).sort((a,b)=>b.horas-a.horas);}
+function extrasPeriodo(ini,fin){const perm=cdsPermitidos();const map={};Object.values(DB.asistencias).filter(e=>e&&e.fecha>=ini&&e.fecha<=fin).forEach(e=>{if(currentUser.rol!=="admin"&&!perm.includes(e.cd))return;const dm=e.data||{};Object.keys(dm).forEach(dni=>{const he=overtimeOf(dm[dni]);if(he>0){const p=trabajador(dni)||{};map[dni]=map[dni]||{nom:p.nom||dni,cd:e.cd,dias:0,horas:0};map[dni].dias++;map[dni].horas+=he;}});});return Object.values(map).sort((a,b)=>b.horas-a.horas);}
 function periodoSel(){const o=$("#exPer").selectedOptions[0];return o?{ini:o.dataset.ini,fin:o.dataset.fin}:null;}
 function renderExtras(){
   if(!$("#exPer").options.length){const ps=periodos();$("#exPer").innerHTML=ps.map(p=>`<option data-ini="${p.ini}" data-fin="${p.fin}">${p.label}</option>`).join("");}
@@ -680,9 +681,9 @@ $("#exPer").onchange=renderExtras;
 // ========== OBSERVACIONES (módulo) ==========
 let obFiles=[];
 $("#obFile").onchange=e=>{[...e.target.files].forEach(f=>obFiles.push(f));obsThumbs($("#obThumbs"),obFiles);};
-function obMsg(){const t=PERSONAL.find(p=>p.dni===$("#obTrab").value)||{};return ["*OBSERVACIÓN*","TRABAJADOR: "+(t.nom||""),"CD: "+(t.cd||""),"FECHA: "+fmt($("#obFecha").value),"MOTIVO: "+$("#obMot").value,"DETALLE: "+($("#obTxt").value||"-"),"REPORTA: "+currentUser.nombre].join("\n")}
+function obMsg(){const t=trabajador($("#obTrab").value)||{};return ["*OBSERVACIÓN*","TRABAJADOR: "+(t.nom||""),"CD: "+(t.cd||""),"FECHA: "+fmt($("#obFecha").value),"MOTIVO: "+$("#obMot").value,"DETALLE: "+($("#obTxt").value||"-"),"REPORTA: "+currentUser.nombre].join("\n")}
 $("#obWA").onclick=()=>{if(!$("#obTrab").value){alert("Selecciona trabajador");return}if(confirm("¿Compartir esta información?"))shareWA(obMsg(),obFiles)};
-$("#obSave").onclick=()=>{const dni=$("#obTrab").value;if(!dni){alert("Selecciona trabajador");return}const t=PERSONAL.find(p=>p.dni===dni);const id=db.ref("observaciones").push().key;const rec={id,dni,nom:t.nom,cd:t.cd,zona:t.zona,fecha:$("#obFecha").value,motivo:$("#obMot").value,texto:$("#obTxt").value||"",estado:$("#obEst").value,evidencias:obFiles.length,reporta:currentUser.nombre,ts:Date.now()};if(db)db.ref("observaciones/"+id).set(rec);$("#obTxt").value="";obFiles=[];obsThumbs($("#obThumbs"),obFiles);alert("Observación guardada ✓");};
+$("#obSave").onclick=()=>{const dni=$("#obTrab").value;if(!dni){alert("Selecciona trabajador");return}const t=trabajador(dni);const id=db.ref("observaciones").push().key;const rec={id,dni,nom:t.nom,cd:t.cd,zona:t.zona,fecha:$("#obFecha").value,motivo:$("#obMot").value,texto:$("#obTxt").value||"",estado:$("#obEst").value,evidencias:obFiles.length,reporta:currentUser.nombre,ts:Date.now()};if(db)db.ref("observaciones/"+id).set(rec);$("#obTxt").value="";obFiles=[];obsThumbs($("#obThumbs"),obFiles);alert("Observación guardada ✓");};
 function obVisibles(){return Object.values(DB.observaciones).filter(a=>a&&(currentUser.rol==="admin"||a.cd===currentUser.cd)).sort((a,b)=>b.ts-a.ts)}
 function renderObList(){const arr=obVisibles();const box=$("#obList");if(!arr.length){box.innerHTML='<div class="empty">Sin registros.</div>';return}box.innerHTML=arr.map(a=>`<div class="listrow"><div class="x2"><b>${a.nom}</b> · ${a.cd}<div class="c">${fmt(a.fecha)} · ${a.motivo}${a.texto?' · '+a.texto.slice(0,40):''}</div></div><div class="acts"><span class="badge ${a.estado==="Revisada"?"bg-ap":a.estado==="En revisión"?"bg-pe":"bg-fal"}">${a.estado}</span><button data-wa="${a.id}">WA</button>${currentUser.rol==="admin"?`<button data-del="${a.id}">✕</button>`:""}</div></div>`).join("");
   box.querySelectorAll("[data-wa]").forEach(b=>b.onclick=()=>{const a=DB.observaciones[b.dataset.wa];shareWA(["*OBSERVACIÓN*","TRABAJADOR: "+a.nom,"CD: "+a.cd,"FECHA: "+fmt(a.fecha),"MOTIVO: "+a.motivo,"DETALLE: "+(a.texto||"-")].join("\n"),[])});
@@ -694,7 +695,7 @@ function renderPersonal(){
   $("#peImportCard").style.display=currentUser.rol==="admin"?"block":"none";
   if(!window._peWired){window._peWired=1;$("#peImport").onclick=()=>{const f=$("#peFile").files[0];if(!f){alert("Elige un archivo .xlsx");return}importarExcel(f);};}
   const q=($("#peBuscar").value||"").trim().toLowerCase(),z=$("#peZona").value,es=$("#peEst").value;
-  const base=PERSONAL.map(p=>{const ov=DB.personalOv[p.dni]||{};return Object.assign({estado:"Activo"},p,ov)});
+  const base=rosterVals().map(p=>{const ov=DB.personalOv[p.dni]||{};return Object.assign({estado:"Activo"},p,ov)});
   const lista=base.filter(p=>(!q||p.nom.toLowerCase().includes(q)||p.dni.includes(q))&&(!z||p.zona===z)&&(!es||p.estado===es));
   const act=base.filter(p=>p.estado!=="Inactivo").length;
   $("#peKpis").innerHTML=kpi("👥","#1263AC","#e8f1fb",base.length,"Total personal")+kpi("✅","#00A653","#e7f6ec",act,"Activos")+kpi("❌","#EF3038","#fde7e7",base.length-act,"Inactivos")+kpi("🗓️","#6A5BDF","#efecfb",Object.values(DB.ausencias).filter(a=>a&&a.fin>=hoy()).length,"Ausencias vigentes");
@@ -747,7 +748,7 @@ $("#rAsist").onclick=()=>{const f=[["Fecha","Centro de costo","CD","DNI","Nombre
 $("#rAus").onclick=()=>{const a=Object.values(DB.ausencias).filter(x=>x);if(!a.length){alert("Sin datos");return}const f=[["Trabajador","DNI","CD","Zona","Motivo","Inicio","Fin","Días","Reincorpora","Reemplazo","Obs","Reporta"]];a.forEach(x=>f.push([x.nom,x.dni,x.cd,x.zona,x.motivo,x.ini,x.fin,x.dias,x.reinc,x.reemplazo?"Sí":"No",x.obs,x.reporta]));sheet(f,"Ausencias","Ausencias");};
 $("#rExtras").onclick=()=>{const a=Object.values(DB.extras).filter(x=>x);if(!a.length){alert("Sin datos");return}const f=[["Trabajador","DNI","CD","Fecha","Prog.Ini","Prog.Fin","Real.Ini","Real.Fin","Refrig(min)","Horas extras","Actividad","Estado","Reporta"]];a.forEach(x=>f.push([x.nom,x.dni,x.cd,x.fecha,x.progIn,x.progOut,x.realIn,x.realOut,x.refrig,x.he,x.actividad,x.estado,x.reporta]));sheet(f,"Horas_Extras","HorasExtras");};
 $("#rObs").onclick=()=>{const a=Object.values(DB.observaciones).filter(x=>x);if(!a.length){alert("Sin datos");return}const f=[["Trabajador","DNI","CD","Fecha","Motivo","Detalle","Estado","Reporta"]];a.forEach(x=>f.push([x.nom,x.dni,x.cd,x.fecha,x.motivo,x.texto,x.estado,x.reporta]));sheet(f,"Observaciones","Observaciones");};
-$("#rPers").onclick=()=>{const f=[["Nombre","DNI","Cargo","Zona","CD","Estado"]];PERSONAL.forEach(p=>{const ov=DB.personalOv[p.dni]||{};f.push([p.nom,p.dni,p.cargo,ov.zona||p.zona,ov.cd||p.cd,ov.estado||"Activo"])});sheet(f,"Personal","Personal");};
+$("#rPers").onclick=()=>{const f=[["Nombre","DNI","Cargo","Zona","CD","Estado"]];rosterVals().forEach(p=>{const ov=DB.personalOv[p.dni]||{};f.push([p.nom,p.dni,p.cargo,ov.zona||p.zona,ov.cd||p.cd,ov.estado||"Activo"])});sheet(f,"Personal","Personal");};
 
 // ========== USUARIOS ==========
 $("#uRol").onchange=()=>{$("#uCdWrap").style.display=$("#uRol").value==="admin"?"none":"block"};
@@ -821,7 +822,7 @@ $("#progFile").onchange=e=>{const f=e.target.files[0];if(f)progImport(f);e.targe
 function progImport(file){const rd=new FileReader();rd.onload=ev=>{try{
   const wb=XLSX.read(ev.target.result,{type:"array"});const ws=wb.Sheets[wb.SheetNames[0]];const rows=XLSX.utils.sheet_to_json(ws,{header:1});
   let hr=rows.findIndex(r=>r&&r.some(c=>String(c||"").toUpperCase().includes("DNI")));if(hr<0){alert("No encontré encabezados (DNI…).");return;}
-  const head=rows[hr].map(c=>String(c||"").toUpperCase().trim());const col=k=>head.findIndex(h=>h.includes(k));
+  const head=Array.from(rows[hr],c=>String(c??"").toUpperCase().trim());const col=k=>head.findIndex(h=>h.includes(k));
   const rI=col("REGI"),sI=col("SEDE"),nI=head.findIndex(h=>h.includes("NOMBRE")||h.includes("APELLIDO")),dI=col("DNI"),cI=col("CARGO"),fI=col("INGRESO");
   const per={};let n=0;
   for(let i=hr+1;i<rows.length;i++){const r=rows[i];if(!r)continue;const nom=r[nI];if(!nom)continue;let dni=String(r[dI]||"").replace(/[^0-9]/g,"")||String(r[dI]||"").trim();if(!dni)continue;per[dni]={region:titleCase(String(r[rI]||progCC)),sede:titleCase(String(r[sI]||"")),nom:titleCase(String(nom).trim()),dni,cargo:titleCase(String(r[cI]||"")),ingreso:String(r[fI]||"")};n++;}
