@@ -364,6 +364,17 @@ table.tb td{padding:9px 8px;border-bottom:1px solid var(--line)}
           <button class="btn b-alt" id="rPers">⬇️ Personal</button>
         </div>
       </div>
+      <div class="card">
+        <h3>🧾 Tareo (formato TAREO DE CDS)</h3>
+        <p style="color:var(--mut);font-size:13px;margin-bottom:14px">Descarga el tareo por día con los códigos A, D, F, FE, FEL, DL, DM y LSG, con sus colores.</p>
+        <div class="formgrid">
+          <div class="f"><label>Zona</label><select id="tzZona"><option value="ORIENTE">ORIENTE</option><option value="SUR">SUR</option><option value="">Oriente y Sur</option></select></div>
+          <div class="f"></div>
+          <div class="f"><label>Desde</label><input type="date" id="tzIni"></div>
+          <div class="f"><label>Hasta</label><input type="date" id="tzFin"></div>
+        </div>
+        <button class="btn b-ok" id="tzBtn" style="width:100%">⬇️ Descargar tareo</button>
+      </div>
     </section>
 
     <!-- USUARIOS -->
@@ -506,6 +517,7 @@ function go(id){
   if(id==="obs"){renderObList();renderObKpis();}
   if(id==="personal")renderPersonal();
   if(id==="usuarios")renderUsuarios();
+  if(id==="reportes")initTareo();
 }
 function masMenu(){
   const items=MENU.filter(m=>!BOTTOM.find(b=>b.id===m.id)).filter(m=>!(m.admin&&currentUser.rol!=="admin"));
@@ -848,6 +860,87 @@ function comprobanteProg(){
 }
 $("#progComp").onclick=comprobanteProg;
 $("#progExport").onclick=()=>{const ds=progDias();const ppl=progPersonal(progCC);const f=[["N°","Semana","Región","Sede","Nombre completo","DNI","Cargo","Fecha ingreso",...PDIAS.map((d,i)=>d[1]+" "+ds[i].toLocaleDateString("es-PE",{day:"2-digit",month:"2-digit"}))]];ppl.forEach((p,i)=>{const row=progData[p.dni]||{};f.push([i+1,isoWeek(progMon),p.region||"",p.sede||"",p.nom,p.dni,p.cargo||"",p.ingreso||"",...PDIAS.map(d=>{const inf=pturInfo(row[d[0]]||"");return inf.k?inf.l:""})])});sheet(f,"PROGRAMACION_"+progCC+"_"+schedKey(),"Programacion");};
+
+// ========== TAREO (formato TAREO DE CDS) ==========
+// Feriados nacionales (edita esta lista cuando el Gobierno agregue días)
+const FERIADOS=["2026-01-01","2026-04-02","2026-04-03","2026-05-01","2026-06-07","2026-06-29","2026-07-23","2026-07-28","2026-07-29","2026-08-06","2026-08-13","2026-08-30","2026-10-08","2026-11-01","2026-12-08","2026-12-09","2026-12-25",
+"2027-01-01","2027-03-25","2027-03-26","2027-05-01","2027-06-07","2027-06-29","2027-07-23","2027-07-28","2027-07-29","2027-08-06","2027-08-30","2027-10-08","2027-11-01","2027-12-08","2027-12-09","2027-12-25"];
+// Colores del tareo (mismos que tu Excel)
+const TAREO_COLOR={D:"FF00FF00",F:"FFFF0000",FE:"FFFFFF00",FEL:"FFFFFF00",DL:"FFFFDD00",DM:"FF80DAEB",LSG:"FFAD14E5",V:"FF9BC2E6"};
+const DIAS_TAREO=["DOMINGO","LUNES","MARTES","MIÉRCOLES","JUEVES","VIERNES","SÁBADO"];
+function tMin(t){const[h,m]=String(t).split(":").map(Number);return h*60+(m||0)}
+function hhmm(min){const h=Math.floor(min/60),m=Math.round(min%60);return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")}
+// minutos dentro del horario nocturno (22:00 a 06:00)
+function nocturnas(ent,sal){let e=tMin(ent),s=tMin(sal);if(s<=e)s+=1440;let n=0;
+  [[-120,360],[1320,1800],[2760,3240]].forEach(([a,b])=>{n+=Math.max(0,Math.min(s,b)-Math.max(e,a))});return n}
+// Código de un día: d = registro de asistencia, fer = feriado, descProg = tenía descanso programado
+function codigoTareo(d,fer,descProg){
+  const est=d&&d.estado;
+  if(est==="Presente"||est==="Tardanza"){
+    if(!d.entrada||!d.salida)return fer?"FEL":descProg?"DL":"A";
+    let e=tMin(d.entrada),s=tMin(d.salida);if(s<=e)s+=1440;
+    const noc=nocturnas(d.entrada,d.salida);
+    return hhmm(s-e)+(noc>0?"N ("+(noc/60).toFixed(2)+"-N)":"")+"-"+(fer?"FEL":descProg?"DL":"A");
+  }
+  if(est==="Falta")return fer?"FE":"F";
+  if(est==="Descanso")return fer?"FE":"D";
+  if(est==="Descanso médico")return "DM";
+  if(est==="Permiso")return "LSG";
+  if(est==="Vacaciones")return "V";
+  return "";
+}
+// "Bejar Suarez Mariano Angel" -> "BEJAR, SUAREZ, MARIANO ANGEL" (respeta DE, DEL, DE LA, DE LOS)
+function nombreTareo(nom){
+  const w=String(nom||"").toUpperCase().trim().split(/\s+/).filter(Boolean);const part=[];let i=0;
+  for(let k=0;k<2&&i<w.length-1;k++){let ap=[];while(i<w.length-1&&["DE","DEL","LA","LAS","LOS","SAN","SANTA"].includes(w[i]))ap.push(w[i++]);ap.push(w[i++]);part.push(ap.join(" "));}
+  if(i<w.length)part.push(w.slice(i).join(" "));return part.join(", ");
+}
+function codigoTareoColor(c){if(!c)return null;const suf=c.includes("-")?c.split("-").pop():c;return TAREO_COLOR[suf]||null}
+// Arma el libro: fechas = ["2026-11-21",...], filas = [{cd,nombre,puesto,codigos:[...]}]
+function construirTareo(ExcelJS,titulo,fechas,filas){
+  const wb=new ExcelJS.Workbook();const ws=wb.addWorksheet("TAREO SEDE TAREO",{views:[{state:"frozen",xSplit:3,ySplit:5}]});
+  const fuente={name:"Calibri",size:11};const borde={top:{style:"thin"},left:{style:"thin"},bottom:{style:"thin"},right:{style:"thin"}};
+  ws.mergeCells(2,1,2,9);const t=ws.getCell(2,1);t.value=titulo;t.font={...fuente,bold:true,size:14,color:{argb:"FF0F62AC"}};
+  fechas.forEach((f,i)=>{const c=ws.getCell(4,5+i);c.value=DIAS_TAREO[new Date(f+"T12:00:00").getDay()];c.font={...fuente,bold:true};});
+  ["N°","CD","NOMBRES","PUESTO",...fechas].forEach((v,i)=>{const c=ws.getCell(5,1+i);c.value=v;c.font={...fuente,bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF0F62AC"}};c.border=borde;if(i===0)c.alignment={horizontal:"center"};});
+  filas.forEach((p,r)=>{const fila=6+r;
+    const a=ws.getCell(fila,1);a.value=r+1;a.alignment={horizontal:"center"};
+    ws.getCell(fila,2).value=p.cd;ws.getCell(fila,3).value=p.nombre;ws.getCell(fila,4).value=p.puesto;
+    p.codigos.forEach((cod,i)=>{const c=ws.getCell(fila,5+i);if(cod)c.value=cod;const col=codigoTareoColor(cod);if(col)c.fill={type:"pattern",pattern:"solid",fgColor:{argb:col}};});
+    for(let k=1;k<=4+fechas.length;k++){const c=ws.getCell(fila,k);c.border=borde;c.font={...fuente,color:{argb:"FF000000"}};}
+  });
+  ws.getColumn(1).width=4.5;ws.getColumn(2).width=18;ws.getColumn(3).width=45.9;ws.getColumn(4).width=24;
+  for(let i=0;i<fechas.length;i++)ws.getColumn(5+i).width=21.1;
+  return wb;
+}
+// ---- Lo que usa la página ----
+function cargarExcelJS(){return window.ExcelJS?Promise.resolve():new Promise((ok,mal)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";s.onload=ok;s.onerror=()=>mal(new Error("No pude cargar ExcelJS (revisa tu internet)"));document.head.appendChild(s);});}
+function progDiaDe(cc,dni,f){const m=mondayOf(f);const k=m.getFullYear()+"-W"+String(isoWeek(fmtISO(m))).padStart(2,"0");const n=((((DB.prog||{}).sched||{})[cc]||{})[k]||{}).data||{};return (n[dni]||{})[PDIAS[(new Date(f+"T12:00:00").getDay()+6)%7][0]]||""}
+function rangoFechas(ini,fin){const o=[];const d=new Date(ini+"T12:00:00"),e=new Date(fin+"T12:00:00");while(d<=e){o.push(d.toLocaleDateString("en-CA"));d.setDate(d.getDate()+1);}return o}
+async function descargarTareo(){
+  const zona=$("#tzZona").value,ini=$("#tzIni").value,fin=$("#tzFin").value;
+  if(!ini||!fin||ini>fin){alert("Revisa las fechas del tareo.");return}
+  const fechas=rangoFechas(ini,fin);if(fechas.length>62){alert("Elige un rango de máximo 62 días.");return}
+  const perm=cdsPermitidos();
+  const conReg=new Set();Object.values(DB.asistencias).forEach(e=>{if(e&&e.fecha>=ini&&e.fecha<=fin)Object.keys(e.data||{}).forEach(d=>conReg.add(d))});
+  const gente=rosterVals().map(p=>Object.assign({},p,DB.personalOv[p.dni]||{}))
+    .filter(p=>(!zona||p.zona===zona)&&(currentUser.rol==="admin"||perm.includes(p.cd))&&(p.estado!=="Inactivo"||conReg.has(p.dni)))
+    .sort((a,b)=>(a.cd+a.nom).localeCompare(b.cd+b.nom));
+  if(!gente.length){alert("No hay personal para ese filtro.");return}
+  const filas=gente.map(p=>({cd:String(p.cd||"").toUpperCase(),nombre:nombreTareo(p.nom),puesto:String(p.cargo||"").toUpperCase(),codigos:fechas.map(f=>{
+    const e=DB.asistencias[keyOf(p.cd,f)];const d=e&&e.data?e.data[p.dni]:null;const pd=progDiaDe(p.zona,p.dni,f);
+    return codigoTareo(d,FERIADOS.includes(f)||pd==="FER",pd==="DESC");})}));
+  const dm=f=>f.slice(8,10)+"."+f.slice(5,7);
+  const titulo="TAREO DE CDS "+(zona||"ORIENTE Y SUR")+" - DEL "+dm(ini)+" AL "+dm(fin);
+  try{
+    await cargarExcelJS();
+    const wb=construirTareo(window.ExcelJS,titulo,fechas,filas);
+    const buf=await wb.xlsx.writeBuffer();
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));a.download=titulo+".xlsx";a.click();
+  }catch(err){alert("No pude generar el tareo: "+err.message)}
+}
+function initTareo(){if(!$("#tzIni").value){const p=periodos()[0];$("#tzIni").value=p.ini;$("#tzFin").value=hoy()<p.fin?hoy():p.fin;}}
+$("#tzBtn").onclick=descargarTareo;
 
 // ========== INICIO ==========
 try{const cu=JSON.parse(sessionStorage.getItem("cu")||"null");if(cu){currentUser=cu;entrarApp();}}catch(e){}
